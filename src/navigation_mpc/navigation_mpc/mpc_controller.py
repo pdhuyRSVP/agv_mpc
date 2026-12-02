@@ -59,24 +59,27 @@ class MPCController(Node):
         self.dt = 0.1
 
         # Reference speed used to time-parameterize global path
-        self.v_ref = 0.2
+        self.v_ref = 0.3
 
         # Input limits
-        self.v_min = 0.0
-        self.v_max = 0.2
+        self.v_min = -0.1
+        self.v_max = 0.5
 
-        self.w_min = -0.2
-        self.w_max = 0.2
+        self.w_min = -0.5
+        self.w_max = 0.5
+
+        self.a_v_max = 0.1
+        self.a_w_max = 0.2
 
         # Goal condition
-        self.goal_tolerance = 0.15
+        self.goal_tolerance = 0.10
 
         # Final yaw condition
         self.goal_yaw_tolerance = 0.10
 
         # Final in-place rotation
         self.final_yaw_kp = 1.5
-        self.final_w_max = 0.20          # rad/s
+        self.final_w_max = 0.2          # rad/s
 
         # ============================================================
         # MPC weights
@@ -84,9 +87,9 @@ class MPCController(Node):
 
         # Stage state tracking
         self.Q_values = np.array([
-            10.0,    # x
-            10.0,    # y
-            1.0       # yaw
+            50.0,    # x
+            50.0,    # y
+            10.0       # yaw
         ], dtype=float)
 
         # Control effort
@@ -505,7 +508,6 @@ class MPCController(Node):
 
             # Reset optimizer initialization for a new goal
             self.u0[:] = 0.0
-            self.u_prev[:] = 0.0
 
             self.get_logger().info(
                 f'New MPC goal: '
@@ -1021,6 +1023,8 @@ class MPCController(Node):
 
         obj = 0
 
+        g_acc = []
+
         for k in range(N):
 
             st = X[k]
@@ -1052,6 +1056,8 @@ class MPCController(Node):
                 delta_u = (con - previous_u)
             else:
                 delta_u = (con - U[:, k - 1])
+
+            g_acc.append(delta_u)
 
             # --------------------------------------------------------
             # Stage cost
@@ -1090,10 +1096,13 @@ class MPCController(Node):
 
         OPT_variables = ca.reshape(U, -1, 1)
 
+        g = ca.vertcat(*g_acc)
+
         nlp_prob = {
             'f': obj,
             'x': OPT_variables,
-            'p': P
+            'p': P,
+            'g': g
         }
 
         opts = {
@@ -1119,6 +1128,11 @@ class MPCController(Node):
 
         lbx = []
         ubx = []
+        lbg = []
+        ubg = []
+
+        dv_max = self.a_v_max * dt
+        dw_max = self.a_w_max * dt
 
         for _ in range(N):
 
@@ -1130,8 +1144,16 @@ class MPCController(Node):
 
             ubx.append(self.w_max)
 
+            lbg.append(-dv_max)
+            ubg.append(dv_max)
+
+            lbg.append(-dw_max)
+            ubg.append(dw_max)
+
         self.lbx = lbx
         self.ubx = ubx
+        self.lbg = lbg
+        self.ubg = ubg
 
     # ================================================================
     # Reference trajectory
@@ -1146,6 +1168,39 @@ class MPCController(Node):
 
         if len(poses) == 0:
             return None
+
+        # ============================================================
+        # Goal approach heading
+        # ============================================================
+
+        goal_pose = poses[-1].pose
+
+        goal_x = goal_pose.position.x
+        goal_y = goal_pose.position.y
+
+        # Default: heading from current robot position to goal
+        dx_goal = goal_x - self.current_state[0]
+        dy_goal = goal_y - self.current_state[1]
+
+        approach_yaw = self.current_state[2]
+
+        if math.hypot(dx_goal, dy_goal) > 1e-4:
+            approach_yaw = math.atan2(dy_goal, dx_goal)
+
+        # Estimate the approach direction using a longer
+        # final section of the global path.
+        lookback_distance = 0.4
+
+        for pose in reversed(poses[:-1]):
+
+            dx = goal_x - pose.pose.position.x
+            dy = goal_y - pose.pose.position.y
+
+            if math.hypot(dx, dy) >= lookback_distance:
+
+                approach_yaw = math.atan2(dy, dx)
+
+                break
 
         # ============================================================
         # Find nearest path point
@@ -1181,9 +1236,7 @@ class MPCController(Node):
         # Path contains only one remaining point
         if len(path_points) == 1:
 
-            final_pose = poses[-1]
-
-            final_yaw = (self.quaternion_to_yaw(final_pose.pose.orientation))
+            final_yaw = approach_yaw
 
             ref = []
 
@@ -1226,11 +1279,14 @@ class MPCController(Node):
             # --------------------------------------------------------
 
             if target_s >= s[-1]:
+
                 final_pose = poses[-1]
-                x_ref = (final_pose.pose.position.x)
-                y_ref = (final_pose.pose.position.y)
-                yaw_ref = (self.quaternion_to_yaw(final_pose.pose.orientation))
+                x_ref = final_pose.pose.position.x
+                y_ref = final_pose.pose.position.y
+                yaw_ref = approach_yaw
+
             else:
+
                 index = np.searchsorted(s, target_s, side='right') - 1
                 index = max(0, min(index, len(path_points) - 2))
 
@@ -1259,7 +1315,10 @@ class MPCController(Node):
 
                 dy = (path_points[index + 1, 1] - path_points[index, 1])
 
-                yaw_ref = math.atan2(dy, dx)
+                if index >= len(path_points) - 2:
+                    yaw_ref = approach_yaw
+                else:
+                    yaw_ref = math.atan2(dy, dx)
 
             # Avoid +/- pi reference discontinuity
             yaw_ref = (self.unwrap_angle_near(yaw_ref, previous_yaw))
@@ -1269,6 +1328,55 @@ class MPCController(Node):
             ref.extend([x_ref, y_ref, yaw_ref])
 
         return np.array(ref)
+
+    # ================================================================
+    # Publish normal command with acceleration limits
+    # ================================================================
+
+    def publish_smooth_command(self, v_des, w_des):
+
+        # Maximum control increments per MPC cycle
+        dv_max = self.a_v_max * self.dt
+        dw_max = self.a_w_max * self.dt
+
+        # Apply acceleration limits
+        v = float(np.clip(
+            v_des,
+            self.u_prev[0] - dv_max,
+            self.u_prev[0] + dv_max
+        ))
+
+        w = float(np.clip(
+            w_des,
+            self.u_prev[1] - dw_max,
+            self.u_prev[1] + dw_max
+        ))
+
+        # Apply velocity limits
+        v = float(np.clip(
+            v,
+            self.v_min,
+            self.v_max
+        ))
+
+        w = float(np.clip(
+            w,
+            self.w_min,
+            self.w_max
+        ))
+
+        # Publish command
+        cmd = Twist()
+
+        cmd.linear.x = v
+        cmd.angular.z = w
+
+        self.cmd_pub.publish(cmd)
+
+        # Store the actual published command
+        self.u_prev = np.array([v, w])
+
+        return v, w
 
     # ================================================================
     # Stop
@@ -1810,6 +1918,19 @@ class MPCController(Node):
             # Always publish the true final waypoint reference
             self.publish_reference_pose(np.array([gx, gy, final_yaw]))
 
+            # ============================================================
+            # Decelerate linear motion before final yaw correction
+            # ============================================================
+
+            if abs(self.u_prev[0]) > 1e-3:
+
+                self.publish_smooth_command(
+                    0.0,
+                    0.0
+                )
+
+                return
+
             # --------------------------------------------------------
             # Position reached, but yaw is NOT reached
             # -> rotate in place
@@ -1823,22 +1944,20 @@ class MPCController(Node):
 
                 w_final = float(np.clip(w_final, -self.final_w_max, self.final_w_max))
 
-                cmd = Twist()
-
-                # No translation during final orientation correction
-                cmd.linear.x = 0.0
-                cmd.angular.z = w_final
-
-                self.cmd_pub.publish(cmd)
-
-                # Store actual applied command
-                self.u_prev = np.array([0.0, w_final])
+                # Apply acceleration limits during final yaw correction
+                self.publish_smooth_command(0.0, w_final)
 
                 return
 
             # --------------------------------------------------------
             # Position AND yaw reached
             # --------------------------------------------------------
+
+            if abs(self.u_prev[1]) > 1e-3:
+
+                self.publish_smooth_command(0.0, 0.0)
+
+                return
 
             self.publish_stop()
 
@@ -1952,7 +2071,9 @@ class MPCController(Node):
                 x0=self.u0,
                 p=p,
                 lbx=self.lbx,
-                ubx=self.ubx
+                ubx=self.ubx,
+                lbg=self.lbg,
+                ubg=self.ubg
             )
         except Exception as exc:
             solve_time = ( time.perf_counter() - start_solver )
@@ -2011,21 +2132,35 @@ class MPCController(Node):
         w = float(np.clip(U_opt[1, 0], self.w_min, self.w_max))
 
         # ============================================================
-        # Publish
+        # Goal approach speed limit
         # ============================================================
 
-        cmd = Twist()
+        # Use a conservative braking acceleration
+        a_brake = 0.8 * self.a_v_max
 
-        cmd.linear.x = v
-        cmd.angular.z = w
+        # Remaining distance outside the goal tolerance
+        d_remaining = max(
+            dist_to_goal - self.goal_tolerance,
+            0.0
+        )
 
-        self.cmd_pub.publish(cmd)
+        # Maximum admissible speed for approaching the goal
+        v_safe = math.sqrt(
+            2.0 * a_brake * d_remaining
+        )
+
+        # Limit the requested linear velocity
+        v = float(np.clip(
+            v,
+            -v_safe,
+            v_safe
+        ))
 
         # ============================================================
-        # Store previous applied control
+        # Publish acceleration-limited command
         # ============================================================
 
-        self.u_prev = np.array([v, w])
+        v, w = self.publish_smooth_command(v, w)
 
         # ============================================================
         # Shift warm start

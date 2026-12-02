@@ -15,11 +15,11 @@ ekf_odom_node:
     # ========== WHEEL VELOCITY (JETSON) ==========
     twist0: /wheel_vel
 
-    # [x, y, z,
-    #  roll, pitch, yaw,
-    #  vx, vy, vz,
+    #  [x,    y,      z,
+    #  roll,  pitch,  yaw,
+    #  vx,    vy,     vz,
     #  vroll, vpitch, vyaw,
-    #  ax, ay, az]
+    #  ax,    ay,     az]
     twist0_config: [
       false, false, false,
       false, false, false,
@@ -40,11 +40,16 @@ ekf_odom_node:
     # Relative mode removes the arbitrary magnetic heading present at startup.
     imu0: /imu
 
+    #  [x,    y,      z,
+    #  roll,  pitch,  yaw,
+    #  vx,    vy,     vz,
+    #  vroll, vpitch, vyaw,
+    #  ax,    ay,     az]
     imu0_config: [
       false, false, false,  # x, y, z (IMU does not provide position)
-      false, false, true,   # yaw orientation
+      false, false, false,   # yaw orientation
       false, false, false,  # vx, vy, vz
-      false, false, false,  # raw angular velocity is not fused
+      false, false, true,  # raw angular velocity is not fused
       false, false, false   # acceleration not fused
     ]
 
