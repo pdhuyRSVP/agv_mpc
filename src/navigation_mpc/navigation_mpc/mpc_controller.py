@@ -87,15 +87,15 @@ class MPCController(Node):
 
         # Stage state tracking
         self.Q_values = np.array([
-            50.0,    # x
-            50.0,    # y
-            10.0       # yaw
+            10.0,    # x
+            10.0,    # y
+            1.0       # yaw
         ], dtype=float)
 
         # Control effort
         self.R_values = np.array([
-            0.50,     # v
-            0.20      # w
+            0.1,     # v
+            0.1      # w
         ], dtype=float)
 
         # Control variation
@@ -116,8 +116,8 @@ class MPCController(Node):
         # ============================================================
         self.alpha_Qxy = 1.0
         self.alpha_Qyaw = 1.0
-        self.alpha_Sv = 1.0
-        self.alpha_Sw = 1.0
+        self.alpha_Rv = 1.0
+        self.alpha_Rw = 1.0
 
         # ============================================================
         # RL Training - Default adaptive parameters
@@ -126,8 +126,8 @@ class MPCController(Node):
         self.training_default_params = (
             float(self.alpha_Qxy),
             float(self.alpha_Qyaw),
-            float(self.alpha_Sv),
-            float(self.alpha_Sw),
+            float(self.alpha_Rv),
+            float(self.alpha_Rw),
             float(self.v_ref)
         )
 
@@ -344,55 +344,104 @@ class MPCController(Node):
     def adaptive_param_callback(self, msg):
 
         if len(msg.data) != 5:
-            self.get_logger().warn('Adaptive MPC parameter message must contain 5 values')
+
+            self.get_logger().warn(
+                'Adaptive MPC parameter message must contain 5 values'
+            )
+
             return
 
         alpha_Qxy = float(msg.data[0])
         alpha_Qyaw = float(msg.data[1])
-        alpha_Sv = float(msg.data[2])
-        alpha_Sw = float(msg.data[3])
+        alpha_Rv = float(msg.data[2])
+        alpha_Rw = float(msg.data[3])
         v_ref = float(msg.data[4])
 
         # --------------------------------------------------------
-        # Basic safety validation
+        # Validate finite values
         # --------------------------------------------------------
 
         if not np.all(np.isfinite([
-            alpha_Qxy, alpha_Qyaw, alpha_Sv, alpha_Sw, v_ref
+            alpha_Qxy,
+            alpha_Qyaw,
+            alpha_Rv,
+            alpha_Rw,
+            v_ref
         ])):
-            self.get_logger().warn('Rejected non-finite adaptive MPC parameter')
+
+            self.get_logger().warn(
+                'Rejected non-finite adaptive MPC parameter'
+            )
+
             return
 
-        if(alpha_Qxy <= 0.0 or alpha_Qyaw <= 0.0 or alpha_Sv <= 0.0 or alpha_Sw <= 0.0):
+        # --------------------------------------------------------
+        # Validate weight multipliers
+        # --------------------------------------------------------
+
+        if (
+            alpha_Qxy <= 0.0
+            or alpha_Qyaw <= 0.0
+            or alpha_Rv <= 0.0
+            or alpha_Rw <= 0.0
+        ):
+
             self.get_logger().warn(
                 'Rejected adaptive MPC parameters: '
                 'all weight multipliers must be > 0'
             )
+
             return
 
-        if(v_ref <= 0.0 or v_ref > self.v_max):
+        # --------------------------------------------------------
+        # Validate adaptive R multipliers
+        # --------------------------------------------------------
+
+        tolerance = 1e-6
+
+        if (
+            alpha_Rv < 1.0 - tolerance
+            or alpha_Rv > 200.0 + tolerance
+            or alpha_Rw < 1.0 - tolerance
+            or alpha_Rw > 200.0 + tolerance
+        ):
+
+            self.get_logger().warn(
+                'Rejected adaptive MPC parameters: '
+                'R multipliers must be within [1, 200]'
+            )
+
+            return
+
+        # --------------------------------------------------------
+        # Validate reference speed
+        # --------------------------------------------------------
+
+        if v_ref <= 0.0 or v_ref > self.v_max:
+
             self.get_logger().warn(
                 f'Rejected v_ref={v_ref:.3f}; '
                 f'valid range is (0, {self.v_max:.3f}]'
             )
+
             return
 
         # --------------------------------------------------------
-        # Apply new values
+        # Apply adaptive parameters
         # --------------------------------------------------------
 
         self.alpha_Qxy = alpha_Qxy
         self.alpha_Qyaw = alpha_Qyaw
-        self.alpha_Sv = alpha_Sv
-        self.alpha_Sw = alpha_Sw
+        self.alpha_Rv = alpha_Rv
+        self.alpha_Rw = alpha_Rw
         self.v_ref = v_ref
 
         self.get_logger().info(
             'Update adaptive MPC parameters: '
             f'Qxy={self.alpha_Qxy:.3f}, '
             f'Qyaw={self.alpha_Qyaw:.3f}, '
-            f'Sv={self.alpha_Sv:.3f}, '
-            f'Sw={self.alpha_Sw:.3f}, '
+            f'Rv={self.alpha_Rv:.3f}, '
+            f'Rw={self.alpha_Rw:.3f}, '
             f'v_ref={self.v_ref:.3f}'
         )
 
@@ -409,8 +458,8 @@ class MPCController(Node):
         msg.data = [
             float(self.alpha_Qxy),
             float(self.alpha_Qyaw),
-            float(self.alpha_Sv),
-            float(self.alpha_Sw),
+            float(self.alpha_Rv),
+            float(self.alpha_Rw),
             float(self.v_ref)
         ]
 
@@ -974,8 +1023,8 @@ class MPCController(Node):
         #   previous control         -> 2
         #   alpha_Qxy                -> 1
         #   alpha_Qyaw               -> 1
-        #   alpha_Sv                 -> 1
-        #   alpha_Sw                 -> 1
+        #   alpha_Rv                 -> 1
+        #   alpha_Rw                 -> 1
         # ]
         # ============================================================
 
@@ -1001,9 +1050,9 @@ class MPCController(Node):
 
         alpha_Qyaw = P[adaptive_offset + 1]
 
-        alpha_Sv = P[adaptive_offset + 2]
+        alpha_Rv = P[adaptive_offset + 2]
 
-        alpha_Sw = P[adaptive_offset + 3]
+        alpha_Rw = P[adaptive_offset + 3]
 
         # ============================================================
         # State prediction
@@ -1021,7 +1070,6 @@ class MPCController(Node):
             X.append(st_next)
 
         # ============================================================
-        # ============================================================
         # Cost matrices
         # ============================================================
 
@@ -1032,13 +1080,14 @@ class MPCController(Node):
                 self.Q_values[2] * alpha_Qyaw
             ))
 
-        R = ca.DM(np.diag(self.R_values))   # fixed parameter
-
-        S = ca.diag(
+        R = ca.diag(
             ca.vertcat(
-                self.S_values[0] * alpha_Sv,
-                self.S_values[1] * alpha_Sw
-            ))
+                self.R_values[0] * alpha_Rv,
+                self.R_values[1] * alpha_Rw
+            )
+        )
+
+        S = ca.DM(np.diag(self.S_values))
 
         Qf = ca.DM(np.diag(self.Qf_values)) # fixed parameter
 
@@ -1697,8 +1746,8 @@ class MPCController(Node):
         (
             self.alpha_Qxy,
             self.alpha_Qyaw,
-            self.alpha_Sv,
-            self.alpha_Sw,
+            self.alpha_Rv,
+            self.alpha_Rw,
             self.v_ref
         ) = self.training_default_params
 
@@ -2148,8 +2197,8 @@ class MPCController(Node):
         adaptive_params = np.array([
             self.alpha_Qxy,
             self.alpha_Qyaw,
-            self.alpha_Sv,
-            self.alpha_Sw
+            self.alpha_Rv,
+            self.alpha_Rw
         ], dtype=float)
 
         p = np.concatenate((
