@@ -328,6 +328,94 @@ class MPCController(Node):
         self.timing_cmd_published = False
 
         # ============================================================
+        # Standalone SAC runtime configuration
+        # ============================================================
+
+        self.declare_parameter(
+            'enable_runtime_adaptation',
+            False
+        )
+
+        self.declare_parameter(
+            'runtime_timeout',
+            1.5
+        )
+
+        self.enable_runtime_adaptation = bool(
+            self.get_parameter(
+                'enable_runtime_adaptation'
+            ).value
+        )
+
+        self.runtime_timeout = float(
+            self.get_parameter(
+                'runtime_timeout'
+            ).value
+        )
+
+        if (
+            not np.isfinite(self.runtime_timeout)
+            or self.runtime_timeout <= 0.0
+        ):
+            raise ValueError('Invalid runtime timeout')
+
+        # Runtime state
+        self.runtime_active = False
+
+        self.runtime_blocked = True
+
+        self.runtime_last_update_wall = None
+
+        # Goal identification
+        self.runtime_goal_key = None
+
+        # Last accepted request
+        self.runtime_last_request_id = 0
+
+        # Default Fixed MPC parameters
+        self.runtime_default_params = tuple(
+            self.training_default_params
+        )
+
+        # ============================================================
+        # Runtime MPC parameter feedback
+        # ============================================================
+
+        self.runtime_params_pub = self.create_publisher(
+            Float64MultiArray,
+            '/mpc/runtime_params',
+            10
+        )
+
+        self.runtime_params_timer = self.create_timer(
+            0.2,
+            self.publish_runtime_params
+        )
+
+        # Runtime parameter request
+        self.runtime_adaptive_sub = self.create_subscription(
+            Float64MultiArray,
+            '/mpc/runtime_adaptive_params',
+            self.runtime_adaptive_param_callback,
+            10
+        )
+
+        # Runtime acknowledgment
+        self.runtime_ack_pub = self.create_publisher(
+            Float64MultiArray,
+            '/mpc/runtime_params_ack',
+            10
+        )
+
+        # Mission completion
+        self.runtime_mission_sub = self.create_subscription(
+            Bool,
+            '/navigation_mpc/mission_complete',
+            self.runtime_mission_complete_callback,
+            10
+        )
+
+        # ============================================================
         # Control timer
         # ============================================================
 
@@ -342,6 +430,15 @@ class MPCController(Node):
     # Adaptive parameters callback
     # ================================================================
     def adaptive_param_callback(self, msg):
+
+        if self.runtime_available():
+
+            self.get_logger().warn(
+                'Legacy parameter update rejected: '
+                'standalone runtime adaptation enabled'
+            )
+
+            return
 
         if len(msg.data) != 5:
 
@@ -466,6 +563,292 @@ class MPCController(Node):
         self.adaptive_param_pub.publish(msg)
 
     # ================================================================
+    # Publish MPC parameters for standalone SAC runtime
+    # ================================================================
+
+    def publish_runtime_params(self):
+
+        self.runtime_watchdog()
+
+        # Do not interfere with RL training
+        if (
+            self.training_reset_pending
+            or self.training_episode_active
+            or self.training_hold
+        ):
+            return
+
+        msg = Float64MultiArray()
+
+        msg.data = [
+            float(self.alpha_Qxy),
+            float(self.alpha_Qyaw),
+            float(self.alpha_Rv),
+            float(self.alpha_Rw),
+            float(self.v_ref)
+        ]
+
+        self.runtime_params_pub.publish(msg)
+
+    # ================================================================
+    # Runtime adaptation availability
+    # ================================================================
+
+    def runtime_available(self):
+
+        return (
+            self.enable_runtime_adaptation
+            and not self.training_reset_pending
+            and not self.training_episode_active
+            and not self.training_hold
+        )
+
+    # ================================================================
+    # Restore Fixed MPC parameters
+    # ================================================================
+
+    def runtime_restore_fixed(self, reason):
+
+        was_active = self.runtime_active
+
+        (
+            self.alpha_Qxy,
+            self.alpha_Qyaw,
+            self.alpha_Rv,
+            self.alpha_Rw,
+            self.v_ref
+        ) = self.runtime_default_params
+
+        self.runtime_active = False
+
+        self.runtime_last_update_wall = None
+
+        if was_active:
+
+            self.get_logger().warn(
+                f'Runtime SAC stopped: {reason}. '
+                f'Fixed MPC parameters restored.'
+            )
+
+    # ================================================================
+    # Runtime watchdog
+    # ================================================================
+
+    def runtime_watchdog(self):
+
+        if not self.runtime_available():
+
+            # Never overwrite parameters of an RL training episode.
+            self.runtime_active = False
+            self.runtime_blocked = True
+            self.runtime_last_update_wall = None
+
+            return
+
+        if not self.runtime_active:
+            return
+
+        if self.runtime_last_update_wall is None:
+            return
+
+        elapsed_wall = (
+            time.monotonic()
+            - self.runtime_last_update_wall
+        )
+
+        if elapsed_wall >= self.runtime_timeout:
+
+            self.runtime_blocked = True
+
+            self.runtime_restore_fixed(
+                reason='Runtime update timeout'
+            )
+
+    # ================================================================
+    # Runtime mission completion
+    # ================================================================
+
+    def runtime_mission_complete_callback(self, msg):
+
+        if not msg.data:
+            return
+
+        if not self.runtime_available():
+            return
+
+        self.runtime_blocked = True
+
+        self.runtime_restore_fixed(
+            reason='Mission completed'
+        )
+
+    # ================================================================
+    # Receive standalone SAC runtime parameters
+    # ================================================================
+
+    def runtime_adaptive_param_callback(self, msg):
+
+        # ============================================================
+        # 1. Runtime availability
+        # ============================================================
+
+        if not self.runtime_available():
+            return
+
+        self.runtime_watchdog()
+
+        if self.runtime_blocked:
+            return
+
+        if self.runtime_goal_key is None:
+            return
+
+        if self.path is None or len(self.path.poses) < 2:
+            return
+
+        if self.commanded_goal is None:
+            return
+
+        # ============================================================
+        # 2. Validate message
+        # ============================================================
+
+        values = np.asarray(
+            msg.data,
+            dtype=np.float64
+        )
+
+        if values.shape != (8,):
+            return
+
+        if not np.isfinite(values).all():
+            return
+
+        if any(
+            value != int(value)
+            for value in values[:3]
+        ):
+            return
+
+        request_id = int(values[0])
+
+        goal_key = (
+            int(values[1]),
+            int(values[2])
+        )
+
+        params = values[3:8]
+
+        # ============================================================
+        # 3. Verify request identity
+        # ============================================================
+
+        if request_id <= 0:
+            return
+
+        if goal_key != self.runtime_goal_key:
+            return
+
+        if request_id <= self.runtime_last_request_id:
+            return
+
+        # ============================================================
+        # 4. Verify MPC path belongs to current goal
+        # ============================================================
+
+        path_key = (
+            int(self.path.header.stamp.sec),
+            int(self.path.header.stamp.nanosec)
+        )
+
+        if path_key < goal_key:
+            return
+
+        endpoint = self.path.poses[-1].pose.position
+
+        endpoint_error = math.hypot(
+            endpoint.x - self.commanded_goal[0],
+            endpoint.y - self.commanded_goal[1]
+        )
+
+        if endpoint_error > 0.35:
+            return
+
+        # ============================================================
+        # 5. Validate runtime parameter bounds
+        # ============================================================
+
+        lower = np.array(
+            [1.0, 1.0, 1.0, 1.0, 0.2],
+            dtype=np.float64
+        )
+
+        upper = np.array(
+            [
+                10,
+                20,
+                200,
+                200,
+                min(1.0, self.v_max)
+            ],
+            dtype=np.float64
+        )
+
+        tolerance = 1e-6
+
+        if (
+            np.any(params < lower - tolerance)
+            or np.any(params > upper + tolerance)
+            or params[4] > self.v_max
+        ):
+
+            self.get_logger().warn(
+                'Rejected runtime MPC parameters: '
+                'outside permitted bounds'
+            )
+
+            return
+
+        # ============================================================
+        # 6. Apply runtime parameters
+        # ============================================================
+
+        (
+            self.alpha_Qxy,
+            self.alpha_Qyaw,
+            self.alpha_Rv,
+            self.alpha_Rw,
+            self.v_ref
+        ) = tuple(float(x) for x in params)
+
+        self.runtime_active = True
+
+        self.runtime_last_request_id = request_id
+
+        self.runtime_last_update_wall = (
+            time.monotonic()
+        )
+
+        # ============================================================
+        # 7. Acknowledge accepted parameters
+        # ============================================================
+
+        ack_msg = Float64MultiArray()
+
+        ack_msg.data = [
+            float(request_id),
+            float(goal_key[0]),
+            float(goal_key[1]),
+            float(self.alpha_Qxy),
+            float(self.alpha_Qyaw),
+            float(self.alpha_Rv),
+            float(self.alpha_Rw),
+            float(self.v_ref)
+        ]
+
+        self.runtime_ack_pub.publish(ack_msg)
+
+    # ================================================================
     # Goal pose callback
     # ================================================================
 
@@ -533,6 +916,33 @@ class MPCController(Node):
             )
 
             return
+
+        if self.runtime_available():
+
+            new_goal_key = (
+                int(msg.header.stamp.sec),
+                int(msg.header.stamp.nanosec)
+            )
+
+            if new_goal_key == (0, 0):
+
+                self.runtime_blocked = True
+
+                self.runtime_restore_fixed(
+                    reason='Invalid goal timestamp'
+                )
+
+            elif new_goal_key != self.runtime_goal_key:
+
+                self.runtime_restore_fixed(
+                    reason='New waypoint'
+                )
+
+                self.runtime_goal_key = new_goal_key
+
+                self.runtime_last_request_id = 0
+
+                self.runtime_blocked = False
 
         # ------------------------------------------------------------
         # Normal MPC operation
