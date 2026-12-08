@@ -72,14 +72,14 @@ class MPCController(Node):
         self.a_w_max = 0.2
 
         # Goal condition
-        self.goal_tolerance = 0.10
+        self.goal_tolerance = 0.15
 
         # Final yaw condition
         self.goal_yaw_tolerance = 0.10
 
         # Final in-place rotation
         self.final_yaw_kp = 1.5
-        self.final_w_max = 0.2          # rad/s
+        self.final_w_max = 0.3          # rad/s
 
         # ============================================================
         # MPC weights
@@ -100,8 +100,8 @@ class MPCController(Node):
 
         # Control variation
         self.S_values = np.array([
-            0.1,      # delta v
-            0.1       # delta w
+            0.0,      # delta v
+            0.0       # delta w
         ], dtype=float)
 
         # Terminal cost
