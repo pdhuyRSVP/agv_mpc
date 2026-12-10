@@ -7,11 +7,11 @@ waypoint_manager:
     # Waypoint reaching condition
     # ============================================================
 
-    position_tolerance: 0.10
+    position_tolerance: 0.05
     arrival_hold_time: 1.0
 
     check_yaw: true
-    yaw_tolerance: 0.10
+    yaw_tolerance: 0.03
 
     # ============================================================
     # Waypoints
@@ -23,14 +23,14 @@ waypoint_manager:
     # ============================================================
 
     # Case 1
-    waypoint_x: [0.0]
+    waypoint_x: [1.8]
     waypoint_y: [0.0]
     waypoint_yaw: [0.0]
 
     # Case 2 
-    # waypoint_x: [0.0]
-    # waypoint_y: [0.0]
-    # waypoint_yaw: [0.0]
+    # waypoint_x: [20.0, 0.0]
+    # waypoint_y: [0.0, 0.0]
+    # waypoint_yaw: [0.0, 0.0]
 
     # Case 3
     # waypoint_x: [25.0, 0.0, 10.0, 0.0]

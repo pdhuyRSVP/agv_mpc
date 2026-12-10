@@ -47,9 +47,9 @@ ekf_odom_node:
     #  ax,    ay,     az]
     imu0_config: [
       false, false, false,  # x, y, z (IMU does not provide position)
-      false, false, false,   # yaw orientation
+      false, false, true,   # yaw orientation
       false, false, false,  # vx, vy, vz
-      false, false, true,  # raw angular velocity is not fused
+      false, false, false,  # raw angular velocity is not fused
       false, false, false   # acceleration not fused
     ]
 
