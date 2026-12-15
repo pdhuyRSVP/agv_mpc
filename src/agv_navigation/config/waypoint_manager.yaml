@@ -7,11 +7,11 @@ waypoint_manager:
     # Waypoint reaching condition
     # ============================================================
 
-    position_tolerance: 0.05
+    position_tolerance: 0.10
     arrival_hold_time: 1.0
 
     check_yaw: true
-    yaw_tolerance: 0.03
+    yaw_tolerance: 0.05
 
     # ============================================================
     # Waypoints
@@ -22,17 +22,47 @@ waypoint_manager:
     #   yaw = waypoint_yaw[i]
     # ============================================================
 
+    # HOME
+    #waypoint_x: [0.0]
+    #waypoint_y: [0.0]
+    #waypoint_yaw: [0.0]
+
+    # Goal 1
+    #waypoint_x: [18.32]
+    #waypoint_y: [-0.39]
+    #waypoint_yaw: [0.0]
+
+    # Goal 2
+    #waypoint_x: [37.83]
+    #waypoint_y: [-0.98]
+    #waypoint_yaw: [0.0]
+
+    # Goal 3
+    #waypoint_x: [64.6]
+    #waypoint_y: [-0.6]
+    #waypoint_yaw: [0.0]
+
+    # Goal 4
+    #waypoint_x: [18.99]
+    #waypoint_y: [12.76]
+    #waypoint_yaw: [0.0]
+
+    # Goal 5
+    #waypoint_x: [38.46]
+    #waypoint_y: [12.97]
+    #waypoint_yaw: [0.0]
+
+    # Goal 6
+    #waypoint_x: [62.51]
+    #waypoint_y: [12.13]
+    #waypoint_yaw: [0.0]
+
     # Case 1
-    waypoint_x: [1.8]
-    waypoint_y: [0.0]
-    waypoint_yaw: [0.0]
+    #waypoint_x: [18.32, 37.83, 64.6, 0.0]
+    #waypoint_y: [-0.39, -0.98, -0.6, 0.0]
+    #waypoint_yaw: [0.0, 0.0, 0.0, 3.14]
 
     # Case 2 
-    # waypoint_x: [20.0, 0.0]
-    # waypoint_y: [0.0, 0.0]
-    # waypoint_yaw: [0.0, 0.0]
-
-    # Case 3
-    # waypoint_x: [25.0, 0.0, 10.0, 0.0]
-    # waypoint_y: [0.0, 0.0, 16.0, 0.0]
-    # waypoint_yaw: [0.0, 0.0, 0.0, 0.0]
+    #waypoint_x: [18.99, 38.46, 62.51, 0.0]
+    #waypoint_y: [12.76, 12.97, 12.13, 0.0]
+    #waypoint_yaw: [0.0, 0.0, 0.0, -1.57]

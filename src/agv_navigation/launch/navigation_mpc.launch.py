@@ -23,7 +23,7 @@ def generate_launch_description():
     default_params = os.path.join(nav_share, 'config', 'nav2_params_mpc.yaml')
     default_rviz = os.path.join(nav_share, 'config', 'nav2_lidar_map.rviz')
     # Tang 2
-    #default_map = '/home/hcmute/agv_mpc/maps/lidar_2d/map_tang2_v1_pdhuy_20261125.yaml'
+    # default_map = '/home/hcmute/agv_mpc/maps/lidar_2d/map_tang2_v1_pdhuy_20261125.yaml'
     # C205
     default_map = '/home/hcmute/agv_mpc/maps/lidar_2d/map_c205_v2_20261126.yaml'
     urdf_path = os.path.join(description_share, 'urdf', 'agv0509test6.urdf')

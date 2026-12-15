@@ -59,11 +59,11 @@ class MPCController(Node):
         self.dt = 0.1
 
         # Reference speed used to time-parameterize global path
-        self.v_ref = 0.2
+        self.v_ref = 0.5
 
         # Input limits
         self.v_min = -0.1
-        self.v_max = 0.5
+        self.v_max = 1.0
 
         self.w_min = -0.5
         self.w_max = 0.5
@@ -72,14 +72,14 @@ class MPCController(Node):
         self.a_w_max = 0.2
 
         # Goal condition
-        self.goal_tolerance = 0.05
+        self.goal_tolerance = 0.10
 
         # Final yaw condition
-        self.goal_yaw_tolerance = 0.03
+        self.goal_yaw_tolerance = 0.05
 
         # Final in-place rotation
         self.final_yaw_kp = 1.5
-        self.final_w_max = 0.3          # rad/s
+        self.final_w_max = 0.2          # rad/s
 
         # ============================================================
         # MPC weights
@@ -87,15 +87,15 @@ class MPCController(Node):
 
         # Stage state tracking
         self.Q_values = np.array([
-            60.0,    # x
-            60.0,    # y
-            15.0       # yaw
+            10.0,    # x
+            10.0,    # y
+            1.0       # yaw
         ], dtype=float)
 
         # Control effort
         self.R_values = np.array([
-            0.5,     # v
-            0.3      # w
+            1.0,     # v
+            1.0      # w
         ], dtype=float)
 
         # Control variation
