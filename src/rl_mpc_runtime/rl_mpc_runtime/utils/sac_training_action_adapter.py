@@ -130,10 +130,9 @@ def previous_action_from_observation(observation):
     # --------------------------------------------------
     # First four parameters
     #
-    # Qxy/Qyaw use linear normalization.
-    # Rv/Rw use logarithmic normalization.
+    # Qxy, Qyaw, Rv and Rw use linear normalization.
+    # All correspond to (action + 1) / 2.
     #
-    # Both correspond to (action + 1) / 2.
     # --------------------------------------------------
 
     previous[:4] = (

@@ -1012,6 +1012,7 @@ class SACPolicyNode(Node):
             lidar,
             motion,
             lidar_max_m=float(scan.range_max)
+            #lidar_max_m=12.0
         )
 
         return result

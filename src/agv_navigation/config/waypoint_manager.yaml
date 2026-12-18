@@ -27,6 +27,11 @@ waypoint_manager:
     #waypoint_y: [0.0]
     #waypoint_yaw: [0.0]
 
+    # TEST trong C205
+    #waypoint_x: [2.0]
+    #waypoint_y: [-0.2]
+    #waypoint_yaw: [0.0]
+
     # Goal 1
     #waypoint_x: [18.32]
     #waypoint_y: [-0.39]
@@ -63,6 +68,31 @@ waypoint_manager:
     #waypoint_yaw: [0.0, 0.0, 0.0, 3.14]
 
     # Case 2 
-    #waypoint_x: [18.99, 38.46, 62.51, 0.0]
-    #waypoint_y: [12.76, 12.97, 12.13, 0.0]
-    #waypoint_yaw: [0.0, 0.0, 0.0, -1.57]
+    waypoint_x: [18.99, 38.46, 62.51, 0.0]
+    waypoint_y: [12.76, 12.97, 12.13, 0.0]
+    waypoint_yaw: [0.0, 0.0, 0.0, -1.57]
+
+    # Case 3
+    #waypoint_x: [64.6, 0.0]
+    #waypoint_y: [-0.6, 0.0]
+    #waypoint_yaw: [0.0, 3.14]
+
+    # Case 4
+    #waypoint_x: [62.51, 0.0]
+    #waypoint_y: [12.13, 0.0]
+    #waypoint_yaw: [0.0, -1.57]
+
+    # Test 1
+    #waypoint_x: [18.32, 0.0]
+    #waypoint_y: [-0.39, 0.0]
+    #waypoint_yaw: [0.0, 3.14]
+
+    # Test 2
+    #waypoint_x: [18.99, 0.0]
+    #waypoint_y: [12.76, 0.0]
+    #waypoint_yaw: [0.0, -1.57]
+
+    # Test 3
+    #waypoint_x: [-1.54, 0.0]
+    #waypoint_y: [6.08, 0.0]
+    #waypoint_yaw: [1.57, -1.57]

@@ -22,10 +22,12 @@ def generate_launch_description():
 
     default_params = os.path.join(nav_share, 'config', 'nav2_params_mpc.yaml')
     default_rviz = os.path.join(nav_share, 'config', 'nav2_lidar_map.rviz')
+
     # Tang 2
-    # default_map = '/home/hcmute/agv_mpc/maps/lidar_2d/map_tang2_v1_pdhuy_20261125.yaml'
+    default_map = '/home/hcmute/agv_mpc/maps/lidar_2d/map_tang2_v1_pdhuy_20261125.yaml'
     # C205
-    default_map = '/home/hcmute/agv_mpc/maps/lidar_2d/map_c205_v2_20261126.yaml'
+    #default_map = '/home/hcmute/agv_mpc/maps/lidar_2d/map_c205_v2_20261126.yaml'
+
     urdf_path = os.path.join(description_share, 'urdf', 'agv0509test6.urdf')
     ekf_config = os.path.join(get_package_share_directory('agv_control'),'config','ekf.yaml')
 
@@ -116,6 +118,12 @@ def generate_launch_description():
             'use_sim_time': False,
             'robot_base_frame': 'Base_footprint',
             'cmd_vel_topic': '/cmd_vel',
+            'enable_runtime_adaptation': ParameterValue(
+                LaunchConfiguration(
+                    'enable_runtime_adaptation'
+                ),
+                value_type=bool
+            ),
         }],
     )
 
@@ -158,6 +166,7 @@ def generate_launch_description():
         DeclareLaunchArgument('amcl_tf_broadcast', default_value='true'),
         DeclareLaunchArgument('publish_robot_model', default_value='true'),
         DeclareLaunchArgument('use_rviz', default_value='false'),
+        DeclareLaunchArgument('enable_runtime_adaptation',default_value='false'),
         robot_state_publisher,
         map_server,
         amcl,
