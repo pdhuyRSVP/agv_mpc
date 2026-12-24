@@ -5,6 +5,7 @@
 import time
 import math
 from pathlib import Path
+from copy import deepcopy
 
 import numpy as np
 import torch
@@ -991,7 +992,41 @@ class SACPolicyNode(Node):
         # 10. LiDAR features
         # ====================================================
 
-        lidar = compute_lidar_features(scan)
+        # Match the LiDAR sensing range used during SAC training
+        SAC_LIDAR_MAX_M = 12.0
+
+        hardware_range_max = float(scan.range_max)
+
+        if (
+            not np.isfinite(hardware_range_max)
+            or hardware_range_max < SAC_LIDAR_MAX_M
+            or float(scan.range_min) >= SAC_LIDAR_MAX_M
+        ):
+            raise ValueError('Invalid LiDAR range for SAC observation')
+
+        # Preserve the original LaserScan for other components
+        scan_sac = deepcopy(scan)
+
+        ranges = np.asarray(
+            scan.ranges,
+            dtype=np.float64
+        ).copy()
+
+        # Valid measurements outside the training sensing range
+        far_returns = (
+            np.isfinite(ranges)
+            & (ranges > SAC_LIDAR_MAX_M)
+            & (ranges <= hardware_range_max)
+        )
+
+        # No obstacle detected within the SAC sensing range
+        ranges[far_returns] = np.inf
+
+        scan_sac.ranges = ranges.tolist()
+        scan_sac.range_max = SAC_LIDAR_MAX_M
+
+        # Extract LiDAR features using the training sensing range
+        lidar = compute_lidar_features(scan_sac)
 
         # ====================================================
         # 11. Motion features
@@ -1011,8 +1046,7 @@ class SACPolicyNode(Node):
             geometry,
             lidar,
             motion,
-            lidar_max_m=float(scan.range_max)
-            #lidar_max_m=12.0
+            lidar_max_m=float(scan_sac.range_max)
         )
 
         return result

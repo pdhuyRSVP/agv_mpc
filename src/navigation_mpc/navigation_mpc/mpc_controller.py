@@ -87,9 +87,9 @@ class MPCController(Node):
 
         # Stage state tracking
         self.Q_values = np.array([
-            60.0,    # x
-            60.0,    # y
-            10.0       # yaw
+            10.0,    # x
+            10.0,    # y
+            1.0       # yaw
         ], dtype=float)
 
         # Control effort
