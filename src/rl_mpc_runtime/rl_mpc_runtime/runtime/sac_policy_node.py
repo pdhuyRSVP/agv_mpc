@@ -1025,8 +1025,38 @@ class SACPolicyNode(Node):
         scan_sac.ranges = ranges.tolist()
         scan_sac.range_max = SAC_LIDAR_MAX_M
 
-        # Extract LiDAR features using the training sensing range
-        lidar = compute_lidar_features(scan_sac)
+        # ----------------------------------------------------
+        # Transform LiDAR ray directions into the robot frame
+        # ----------------------------------------------------
+
+        lidar_frame = scan_sac.header.frame_id
+
+        if not lidar_frame:
+            raise ValueError('LiDAR frame_id is empty')
+
+        try:
+
+            lidar_transform = self.tf_buffer.lookup_transform(
+                self.robot_frame,
+                lidar_frame,
+                Time()
+            )
+
+        except TransformException as exc:
+
+            raise ValueError(
+                'LiDAR-to-robot TF unavailable'
+            ) from exc
+
+        lidar_yaw_rad = self.quaternion_to_yaw(
+            lidar_transform.transform.rotation
+        )
+
+        # Extract LiDAR features in the robot frame
+        lidar = compute_lidar_features(
+            scan_sac,
+            lidar_yaw_rad=lidar_yaw_rad
+        )
 
         # ====================================================
         # 11. Motion features

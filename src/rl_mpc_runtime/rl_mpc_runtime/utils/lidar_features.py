@@ -13,7 +13,7 @@ SECTOR_EDGES = np.array(
 )
 
 
-def compute_lidar_features(scan):
+def compute_lidar_features(scan, lidar_yaw_rad=0.0):
     """
     Convert a LaserScan message into five sector distances.
 
@@ -57,9 +57,25 @@ def compute_lidar_features(scan):
     # 1. Compute actual angle of each ray
     # ----------------------------------------------------
 
+    # Compute ray angles in the LiDAR frame
     angles = (
         angle_min
         + np.arange(ranges.size) * angle_increment
+    )
+
+    # Validate LiDAR mounting orientation
+    lidar_yaw_rad = float(lidar_yaw_rad)
+
+    if not math.isfinite(lidar_yaw_rad):
+        raise ValueError('Invalid LiDAR mounting yaw')
+
+    # Express ray directions in the robot frame
+    angles = angles + lidar_yaw_rad
+
+    # Wrap angles to [-pi, pi]
+    angles = np.arctan2(
+        np.sin(angles),
+        np.cos(angles)
     )
 
     # ----------------------------------------------------
